@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="/vakha_zombies/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Vakha und die Zombies: ein kostenloses kleines Kampfspiel in den Bergen.">
+
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Vakha und die Zombies">
+  <meta name="theme-color" content="#2C3A62">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Vakha und die Zombies</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!-- Ohne diese Zeile zeigt das Handy das Ladebild winzig. Flutter ersetzt sie beim Start durch eine eigene. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+  <!-- Ladebild: steht sofort da, ohne Flutter. Bewegt wird nur mit `transform` und `opacity`, das läuft auch dann
+       ruhig weiter, wenn das Handy gerade die App auspackt. -->
+  <style>
+    html, body { background: #2C3A62; }
+    #laden { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; background: #2C3A62; transition: opacity .35s ease-out; font: 600 16px/1.4 system-ui, sans-serif;
+      color: #FFF8EE; text-align: center; -webkit-user-select: none; user-select: none; }
+    #laden.weg { opacity: 0; pointer-events: none; }
+    #laden .bild img { display: block; height: min(46vh, 60vw, 300px); border-radius: 50%; }
+    #laden .balken { width: 200px; height: 14px; margin-top: 26px; border-radius: 7px; background: #EFE3CC; overflow: hidden; }
+    #laden .balken div { width: 45%; height: 100%; border-radius: 7px; background: #E3B341; animation: laufen 1.5s ease-in-out infinite; }
+    #laden .hilfe { margin-top: 16px; padding: 0 24px; }
+    #laden button { margin-top: 10px; padding: 12px 22px; border: 0; border-radius: 14px; background: #1E5B3A; color: #fff; font: inherit; }
+    @keyframes laufen { from { transform: translateX(-100%); } to { transform: translateX(225%); } }
+  </style>
+  <script>
+    // Neue Version erkennen und sauber laden. Ohne das nimmt das Handy nach einem Hochladen noch
+    // alte Dateien aus dem Speicher, und die alte App sucht Dateien, die es nicht mehr gibt.
+    // `werkzeuge/web_bauen.py` trägt die Version ein und schreibt `stand.json`.
+    (() => {
+      const meine = '27.12. 23:49';
+      window.appVersion = meine;
+      // Mit der Version in der Adresse passen App und Startseite immer zusammen.
+      const zusatz = meine.startsWith('@') ? '' : '?v=' + meine.replace(/[^0-9A-Za-z]/g, '');
+      // Was die App bis zum ersten Bild braucht. Trägt `web_bauen.py` ein.
+      const vorab = ["main.dart.js?v=27122349", "assets/FontManifest.json", "assets/fonts/MaterialIcons-Regular.otf", "assets/assets/schrift/Nunito-400.ttf", "assets/assets/schrift/Nunito-600.ttf", "assets/assets/schrift/Nunito-700.ttf", "assets/assets/schrift/Nunito-800.ttf", "assets/assets/schrift/Nunito-900.ttf", "assets/fonts/fallback/Roboto-Regular.ttf"];
+      let gestartet = false, neu = null, prueft = false;
+
+      function starten() {
+        if (gestartet) return;
+        gestartet = true;
+        const s = document.createElement('script');
+        s.src = 'flutter_bootstrap.js' + zusatz;
+        document.head.appendChild(s);
+        // Alles gleichzeitig holen. Von selbst fragt Flutter erst nach den Schriften, wenn der App-Code da ist.
+        if (Array.isArray(vorab)) {
+          for (const datei of vorab) {
+            const l = document.createElement('link');
+            l.rel = 'preload';
+            l.as = datei.includes('.js?') ? 'script' : 'fetch';
+            if (l.as === 'fetch') l.crossOrigin = 'anonymous'; // sonst lädt der Browser es zweimal
+            l.href = datei;
+            document.head.appendChild(l);
+          }
+        }
+      }
+
+      async function standHolen() {
+        const a = await fetch('stand.json?' + Date.now(), {cache: 'no-store'});
+        return a.ok ? await a.json() : null;
+      }
+
+      async function pruefen() {
+        if (neu) return wechseln();
+        if (prueft || meine.startsWith('@')) return;
+        prueft = true;
+        try {
+          const stand = await standHolen();
+          // Je Version nur ein Versuch, damit die Seite nie endlos neu lädt.
+          if (stand && stand.version !== meine && sessionStorage.getItem('vakha_geladen') !== stand.version) {
+            // Alle wichtigen Dateien frisch in den Speicher holen, erst dann neu laden.
+            const antworten = await Promise.all(stand.dateien.map((d) => fetch(d, {cache: 'reload'})));
+            if (antworten.every((x) => x.ok)) neu = stand.version;
+          }
+        } catch (e) {
+          // Kein Internet: Die App läuft mit der alten Version weiter.
+        }
+        prueft = false;
+        await wechseln();
+      }
+
+      // Nie mitten im Spiel neu laden, nur vor dem Start. Sonst kommt die neue Version beim nächsten Öffnen.
+      async function wechseln() {
+        if (!neu) return;
+        // Ohne Internet würde das Neuladen nur eine Fehlerseite zeigen.
+        if (!(await standHolen().catch(() => null))) return;
+        if (gestartet) return;
+        sessionStorage.setItem('vakha_geladen', neu);
+        location.reload();
+      }
+
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) pruefen(); });
+
+      // Was war hier vorher? null = der Browser verbietet das Merken.
+      function gemerkt() {
+        try {
+          return {version: localStorage.getItem('vakha_version'), leer: !localStorage.getItem('vakha_version'), geladen: sessionStorage.getItem('vakha_geladen')};
+        } catch (e) {
+          return null;
+        }
+      }
+      const merken = () => { try { localStorage.setItem('vakha_version', meine); } catch (e) { /* dann eben nicht */ } };
+
+      // Diese Startseite ist neu, aber im Speicher liegen vielleicht noch Dateien der alten Version: erst alles frisch holen.
+      async function auffrischen() {
+        const stand = await standHolen();
+        if (!stand || stand.version !== meine) return pruefen();
+        const antworten = await Promise.all(stand.dateien.map((d) => fetch(d, {cache: 'reload'})));
+        if (antworten.every((x) => x.ok)) merken();
+      }
+
+      const vorher = gemerkt();
+      if (meine.startsWith('@')) {
+        starten();
+      } else if (vorher && (vorher.leer || vorher.geladen === meine)) {
+        // Neues Gerät oder gerade frisch geladen: sofort los, geprüft wird nebenbei.
+        merken();
+        starten();
+        pruefen();
+      } else {
+        // Erst prüfen, aber nicht ewig: Dann startet die App mit dem, was da ist.
+        const neuHier = vorher && vorher.version !== meine;
+        const warten = setTimeout(starten, neuHier ? 10000 : 1500);
+        (neuHier ? auffrischen() : pruefen()).catch(() => {}).then(() => { if (!neu) { clearTimeout(warten); starten(); } });
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div id="laden" role="status" aria-label="Das Spiel wird geladen">
+    <div class="bild">
+      <img src="icons/Icon-512.png" alt="">
+    </div>
+    <div class="balken"><div></div></div>
+    <div class="hilfe" hidden>Das Laden dauert länger als sonst. Hast du Internet?<br>
+      <button onclick="location.reload()">Noch einmal versuchen</button></div>
+  </div>
+  <script>
+    // Sobald die App ihr erstes Bild gemalt hat, wird das Ladebild weich ausgeblendet.
+    (() => {
+      const laden = document.getElementById('laden');
+      const hilfe = setTimeout(() => { laden.querySelector('.hilfe').hidden = false; }, 25000);
+      window.addEventListener('flutter-first-frame', () => {
+        clearTimeout(hilfe);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          laden.classList.add('weg');
+          setTimeout(() => laden.remove(), 500);
+        }));
+      }, {once: true});
+    })();
+  </script>
+  <script>
+    // Handy drehen am iPhone. Drei Fehler von Safari werden hier aufgefangen, für die ganze App:
+    // 1. Die neue Größe wird manchmal gemeldet, bevor sie gilt. Flutter misst dann die alte: Das Bild liegt verdreht im Eck.
+    // 2. Vom Home-Bildschirm gestartet bleibt die Seite nach dem Drehen um die Statusleiste verschoben (scrollY = -47).
+    //    Das Bild sieht richtig aus, aber jeder Tipp kommt so viel zu weit oben an, und kein Knopf reagiert.
+    // 3. Rutscht ein Finger unten aus dem Bild, geht sein Loslassen verloren.
+    (() => {
+      const vv = window.visualViewport, html = document.documentElement;
+      if (!vv) return;
+      const quer = () => window.innerWidth > window.innerHeight;
+      const tippt = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''); // die Tastatur darf schieben
+      let uhren = [], warQuer = quer(), gedreht = false, spaet = false, finger = 0, versuche = 0, offen = false, groesse = '';
+
+      const messen = () => vv.dispatchEvent(new Event('resize')); // darauf hört Flutter
+
+      // Wie weit ist die Seite über ihren Anfang hinaus verschoben? Immer 0 oder kleiner.
+      const schub = () => vv.scale > 1.01 ? [0, 0]
+        : [Math.min(0, window.scrollX, vv.offsetLeft), Math.min(0, window.scrollY, vv.offsetTop)].map((w) => (w > -1 ? 0 : w));
+      const verschoben = () => vv.scale <= 1.01 && !tippt() &&
+        [window.scrollX, window.scrollY, html.scrollLeft, html.scrollTop, vv.offsetLeft, vv.offsetTop].some((w) => Math.abs(w) >= 1);
+
+      // Schiebt die Seite an ihren Anfang zurück. Safari lässt das Schieben nur sicher zu, wenn es etwas zu schieben gibt.
+      // Deshalb wird die Seite für zwei Bilder etwas größer. Man sieht davon nichts, denn die App liegt fest im Fenster.
+      function richten(immer) {
+        if (offen || tippt() || !(immer || (verschoben() && versuche < 6))) return;
+        if (finger > 0) return; // nie unter einem liegenden Finger, sonst springt er. Nach dem Loslassen geht es weiter.
+        offen = true;
+        if (spaet) gedreht = false; // erst abhaken, wenn wirklich gerichtet wurde (lag ein Finger, dann nach dem Loslassen)
+        if (!immer) versuche++; // nur die eigenen Versuche zählen, nicht die nach dem Drehen
+        const dehner = document.createElement('div');
+        dehner.style.cssText = 'position:absolute;left:0;top:0;width:' +
+          (window.scrollX ? 'calc(100% + 2px)' : '1px') + ';height:calc(100% + 2px);visibility:hidden;pointer-events:none';
+        html.appendChild(dehner);
+        window.scrollTo(window.scrollX ? 1 : 0, 1);
+        requestAnimationFrame(() => {
+          window.scrollTo(0, 0);
+          requestAnimationFrame(() => {
+            dehner.remove();
+            window.scrollTo(0, 0);
+            offen = false;
+            if (window.innerWidth + '×' + window.innerHeight !== groesse) nachmessen(); // gerade wurde wieder gedreht
+          });
+        });
+      }
+
+      function nachmessen() {
+        if (offen) return; // das kommt vom Dehner
+        const jetzt = window.innerWidth + '×' + window.innerHeight;
+        if (jetzt !== groesse) versuche = 0; // nur bei einer neuen Größe neu zählen, sonst hört es nie auf
+        groesse = jetzt;
+        if (quer() !== warQuer) {
+          warQuer = quer();
+          gedreht = true;
+          spaet = false;
+        }
+        uhren.forEach(clearTimeout);
+        uhren = [60, 200, 500, 1000, 2000].map((ms) => setTimeout(() => {
+          messen();
+          if (ms === 2000) spaet = true;
+          richten(gedreht && ms >= 500); // nach dem Drehen auch dann, wenn Safari keine Verschiebung zugibt
+        }, ms));
+      }
+
+      const vonVorne = () => { versuche = 0; nachmessen(); };
+      for (const was of ['resize', 'orientationchange']) window.addEventListener(was, nachmessen);
+      window.addEventListener('pageshow', vonVorne);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) vonVorne(); });
+      document.addEventListener('focusout', (e) => { if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) vonVorne(); }); // Tastatur geht zu
+      for (const ziel of [window, vv]) ziel.addEventListener('scroll', () => setTimeout(() => richten(false), 100));
+      // Merkt auch Größen, die Safari gar nicht meldet, zum Beispiel wenn die Adressleiste verschwindet.
+      if (window.ResizeObserver) {
+        const waechter = new ResizeObserver(nachmessen);
+        waechter.observe(html);
+        waechter.observe(document.body); // Flutter spannt <body> über das ganze Fenster
+      }
+
+      // Lässt sich die Seite nicht zurückschieben, bekommt Flutter jeden Finger an der richtigen Stelle neu gemeldet.
+      const verlegt = new Map(); // Finger → Verschiebung beim Aufsetzen, sie gilt bis zum Loslassen
+      function umrechnen(e) {
+        if (!e.isTrusted) return;
+        if (e.pointerType !== 'touch') return;
+        const id = e.pointerId, ansicht = document.querySelector('flutter-view');
+        if (e.type === 'pointerdown') {
+          const s = schub();
+          s[0] || s[1] ? verlegt.set(id, s) : verlegt.delete(id);
+        }
+        const s = verlegt.get(id);
+        if (e.type === 'pointerup' || e.type === 'pointercancel') verlegt.delete(id);
+        if (!s || !ansicht) return;
+        e.stopImmediatePropagation();
+        const r = ansicht.getBoundingClientRect(), daten = {};
+        for (const k of ['pointerId', 'pointerType', 'isPrimary', 'button', 'buttons', 'pressure', 'width', 'height', 'tiltX', 'tiltY',
+          'ctrlKey', 'shiftKey', 'altKey', 'metaKey']) daten[k] = e[k];
+        const erlaubt = ansicht.dispatchEvent(new PointerEvent(e.type, {...daten, bubbles: true, cancelable: true, composed: true, view: window,
+          clientX: r.left + e.clientX - s[0], clientY: r.top + e.clientY - s[1]}));
+        if (!erlaubt) e.preventDefault(); // Flutter verwaltet den Fokus selbst
+      }
+      for (const was of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(was, umrechnen, true);
+
+      // Flutter verliert das Loslassen, wenn Safari zu früh „keine Taste gedrückt“ meldet, und der Finger gilt für immer
+      // als aufgelegt (flutter/flutter#196921). Finger brauchen diese Meldung nicht.
+      window.addEventListener('pointerleave', (e) => { if (e.pointerType === 'touch') e.stopImmediatePropagation(); }, true);
+
+      const zaehlen = (e) => {
+        finger = e.touches.length;
+        if (finger === 0) setTimeout(() => richten(gedreht), 50);
+      };
+      for (const was of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(was, zaehlen, {capture: true, passive: true});
+    })();
+  </script>
+</body>
+</html>
