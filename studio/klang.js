@@ -177,7 +177,7 @@ const Klang = (() => {
     return aus.map((v, i) => v / Math.max(0.6, summe[i]));
   }
 
-  // Wie im Film: voll, nah und dicht, scharfe S-Laute gezähmt, dazu eine Spur von einem kleinen Raum
+  // Wie im Film: voll, nah und dicht, scharfe S-Laute gezähmt. Ohne Raum und Echo (Wunsch von Abu)
   function film(x, rate) {
     x = filter(x, rate, 'glocke', 150, 0.8, 3.5);
     x = filter(x, rate, 'glocke', 420, 0.9, -2.5);
@@ -186,10 +186,7 @@ const Klang = (() => {
     let h = 0;
     x = x.map((v, i) => { h = Math.max(Math.abs(s[i]), h * ab); return v - s[i] * (1 - Math.min(1, 0.05 / (h + 1e-6))) * 0.7; });
     x = x.map((v) => Math.tanh(1.6 * v) / 1.6);
-    const n = Math.round(rate * 0.12), y = new Float32Array(x.length + n);
-    y.set(x);
-    for (const [ms, g] of [[7, 0.1], [11, 0.085], [17, 0.07], [23, 0.055], [31, 0.045], [43, 0.032], [59, 0.022], [83, 0.012]]) { const o = Math.round(rate * ms / 1000); for (let i = 0; i < x.length; i++) y[i + o] += g * x[i]; }
-    return y;
+    return x;
   }
 
   const STIMMEN = { kind: [1.42, 1.17], hoeher: [1.2, 1.08], normal: null, tiefer: [0.86, 0.93], tief: [0.74, 0.86] };
