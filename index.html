@@ -44,12 +44,12 @@
     // alte Dateien aus dem Speicher, und die alte App sucht Dateien, die es nicht mehr gibt.
     // `werkzeuge/web_bauen.py` trägt die Version ein und schreibt `stand.json`.
     (() => {
-      const meine = '28.12. 00:13';
+      const meine = '28.12. 01:12';
       window.appVersion = meine;
       // Mit der Version in der Adresse passen App und Startseite immer zusammen.
       const zusatz = meine.startsWith('@') ? '' : '?v=' + meine.replace(/[^0-9A-Za-z]/g, '');
       // Was die App bis zum ersten Bild braucht. Trägt `web_bauen.py` ein.
-      const vorab = ["main.dart.js?v=28120013", "assets/FontManifest.json", "assets/fonts/MaterialIcons-Regular.otf", "assets/assets/schrift/Nunito-400.ttf", "assets/assets/schrift/Nunito-600.ttf", "assets/assets/schrift/Nunito-700.ttf", "assets/assets/schrift/Nunito-800.ttf", "assets/assets/schrift/Nunito-900.ttf", "assets/fonts/fallback/Roboto-Regular.ttf"];
+      const vorab = ["main.dart.js?v=28120112", "assets/FontManifest.json", "assets/fonts/MaterialIcons-Regular.otf", "assets/assets/schrift/Nunito-400.ttf", "assets/assets/schrift/Nunito-600.ttf", "assets/assets/schrift/Nunito-700.ttf", "assets/assets/schrift/Nunito-800.ttf", "assets/assets/schrift/Nunito-900.ttf", "assets/fonts/fallback/Roboto-Regular.ttf"];
       let gestartet = false, neu = null, prueft = false;
 
       function starten() {
