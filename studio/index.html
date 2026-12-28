@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Stimmen-Studio</title>
+<style>
+:root{color-scheme:dark;--g:#12382b;--g2:#1c4d3c;--hell:#fff6df;--matt:#b9d0bf;--rot:#e8503a;--gold:#ffc94d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--g);color:var(--hell);font:17px/1.45 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+main{min-height:100dvh;max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+button,select{font:inherit;color:inherit;border:0;border-radius:14px;background:var(--g2);min-height:48px;padding:10px 16px;touch-action:manipulation}
+button{font-weight:700}button:disabled{opacity:.35}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.reihe{display:flex;gap:10px;align-items:center}.reihe>*{flex:1}
+.reihe .schmal{flex:0 0 56px;padding:0;font-size:24px}
+#zahl{text-align:center;color:var(--matt)}
+#lage{color:var(--matt);margin:0;font-size:16px}#lage b{color:var(--hell)}
+#satz{font-size:clamp(25px,7vw,36px);line-height:1.22;font-weight:800;margin:0;text-wrap:balance}
+#wer{margin:0;font-size:18px}#wer b{color:var(--gold)}
+#mitte{flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px}
+#meldung{min-height:3em;margin:0;text-align:center}#meldung.schlecht{color:#ffb39f}
+#knopf{align-self:center;flex:none;width:124px;height:124px;border-radius:50%;background:var(--rot);border:7px solid var(--hell);padding:0;font-size:17px;color:#fff}
+#knopf.an{background:#fff;color:#a42a18;border-color:var(--rot)}
+#pegel{height:10px;border-radius:5px;background:var(--g2);overflow:hidden}#pegel i{display:block;height:100%;width:0;background:#7fd08a}
+.gold{background:var(--gold);color:#2b2208}
+details{border-top:2px solid var(--g2);padding-top:12px}summary{font-weight:700;min-height:44px;padding:8px 0}
+ol{list-style:none;margin:0;padding:0}li button{width:100%;text-align:left;background:none;border-radius:8px;padding:9px 4px;font-weight:400;display:flex;gap:10px}
+li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
+.klein{font-size:15px;color:var(--matt)}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="reihe"><select id="rolle" aria-label="Welche Stimme"></select><div id="zahl"></div></div>
+  <div id="mitte">
+    <p id="lage"></p>
+    <p id="wer"></p>
+    <p id="satz"></p>
+  </div>
+  <p id="meldung" role="status"></p>
+  <div id="pegel"><i></i></div>
+  <div class="reihe"><button class="schmal" id="zurueck" aria-label="Voriger Satz">‹</button><div style="display:flex;justify-content:center"><button id="knopf">Aufnehmen</button></div><button class="schmal" id="vor" aria-label="Nächster Satz">›</button></div>
+  <div class="reihe"><button id="hoeren">Anhören</button><button id="roh">Original</button></div>
+  <button class="gold" id="teilen">Fertige Aufnahmen teilen</button>
+  <details><summary>Alle Sätze</summary><ol id="liste"></ol></details>
+  <details><summary>Tipps und Hilfe</summary>
+    <p>Kopfhörer abnehmen, das iPhone selbst nimmt am besten auf. Halte es eine Handbreit vor den Mund und sprich leicht daran vorbei. Am besten klingt ein kleiner Raum mit Bett, Teppich oder Vorhängen.</p>
+    <p>Die Aufnahmen liegen nur in diesem Browser auf diesem Gerät. Teile sie am selben Tag, denn Safari kann sie nach einigen Tagen löschen.</p>
+    <button id="alleroh">Aufnahmen ohne Bearbeitung teilen</button>
+  </details>
+</main>
+<script src="klang.js"></script>
+<script src="saetze.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id), NAMEN = { vakha: 'Vakha', heda: 'Heda', khalid: 'Khalid', dorfbewohner: 'Dorfbewohner', haendler: 'Händler' };
+  const name = (s) => String(s.nr).padStart(2, '0') + '_' + s.rolle, da = new Set();
+  let nr = 1, lauf = null, laedt = false, spieler = null, ctx = null, datei = null;
+
+  // ---- Speicher im Handy ----
+  const bank = new Promise((ok, nein) => {
+    const r = indexedDB.open('stimmen_studio', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('ton');
+    r.onsuccess = () => ok(r.result); r.onerror = () => nein(r.error);
+  });
+  const holen = async (k) => { const b = await bank; return new Promise((ok, nein) => { const r = b.transaction('ton').objectStore('ton').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => nein(r.error); }); };
+  const legen = async (paare) => { const b = await bank; return new Promise((ok, nein) => { const t = b.transaction('ton', 'readwrite'); for (const [k, v] of paare) t.objectStore('ton').put(v, k); t.oncomplete = ok; t.onerror = t.onabort = () => nein(t.error); }); };
+
+  // ---- Anzeige ----
+  const auswahl = () => SAETZE.filter((s) => !$('rolle').value || s.rolle === $('rolle').value);
+  const satz = () => SAETZE[nr - 1];
+  const melde = (t, schlecht) => { $('meldung').textContent = t; $('meldung').className = schlecht ? 'schlecht' : ''; };
+  function zeigen(text = '') {
+    const s = satz(), a = auswahl(), i = a.indexOf(s), hat = da.has(name(s));
+    $('lage').replaceChildren(Object.assign(document.createElement('b'), { textContent: s.ort + '. ' }), s.lage);
+    $('wer').replaceChildren(Object.assign(document.createElement('b'), { textContent: NAMEN[s.rolle] }), ' zu ' + s.zu + ': ' + s.wie);
+    $('satz').textContent = s.text;
+    $('zahl').textContent = `Satz ${s.nr}, fertig ${a.filter((x) => da.has(name(x))).length} von ${a.length}`;
+    $('zurueck').disabled = i <= 0 || !!lauf; $('vor').disabled = i >= a.length - 1 || !!lauf;
+    $('hoeren').disabled = $('roh').disabled = !hat || !!lauf || laedt;
+    $('rolle').disabled = !!lauf; $('knopf').disabled = laedt;
+    $('knopf').textContent = lauf ? 'Fertig' : hat ? 'Noch mal' : 'Aufnehmen';
+    $('knopf').className = lauf ? 'an' : '';
+    $('teilen').disabled = $('alleroh').disabled = !da.size || !!lauf || laedt;
+    $('teilen').textContent = datei ? 'Jetzt teilen' : `Fertige Aufnahmen teilen (${da.size})`;
+    melde(text || (hat ? 'Schon aufgenommen.' : 'Lies den Satz, tippe auf Aufnehmen und sprich.'));
+    $('liste').replaceChildren(...a.map((x) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.append(...[da.has(name(x)) ? '✓' : '', `${x.nr}. ${NAMEN[x.rolle]}: ${x.text}`].map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+      b.onclick = () => { if (!lauf && !laedt) { gehe(x.nr); scrollTo({ top: 0 }); } };
+      li.append(b); return li;
+    }));
+    try { localStorage.setItem('studio', JSON.stringify([nr, $('rolle').value])); } catch {}
+  }
+  function gehe(n) { stopp(); nr = n; datei = null; zeigen(); vorladen(); }
+  const schritt = (d) => { const a = auswahl(), z = a[a.indexOf(satz()) + d]; if (z) gehe(z.nr); };
+
+  // ---- Aufnehmen ----
+  const art = (t) => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
+  async function start() {
+    if (laedt) return;
+    laedt = true; stopp(); datei = null; zeigen('Kurz still sein …');
+    let strom, k;
+    try {
+      art('play-and-record');
+      k = new (window.AudioContext || webkitAudioContext)();
+      const bereit = k.resume();
+      strom = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+      await bereit;
+      await k.audioWorklet.addModule('mikro.js');
+      const q = k.createMediaStreamSource(strom), m = new AudioWorkletNode(k, 'mikro', { numberOfOutputs: 1 }), stumm = k.createGain();
+      stumm.gain.value = 0; q.connect(m).connect(stumm).connect(k.destination);
+      const l = { k, strom, teile: [], zahl: 0, bereit: false };
+      m.port.onmessage = ({ data }) => {
+        if (lauf !== l) return;
+        l.teile.push(data); l.zahl += data.length;
+        let h = 0; for (const v of data) h = Math.max(h, Math.abs(v));
+        l.h = Math.max(h, (l.h || 0) * 0.94);
+        $('pegel').firstChild.style.width = Math.min(100, Math.max(0, 100 + 2 * 20 * Math.log10(l.h + 1e-6))) + '%';
+        $('pegel').firstChild.style.background = l.h > 0.97 ? '#ff6a52' : '#7fd08a';
+        if (!l.bereit && l.zahl > k.sampleRate * 0.6) { l.bereit = true; melde('Jetzt sprechen! Danach auf Fertig tippen.'); }
+        if (l.zahl > k.sampleRate * 25) ende();
+      };
+      strom.getTracks()[0].onended = () => { if (lauf === l) ende(); };
+      lauf = l; laedt = false; zeigen('Kurz still sein …');
+    } catch (e) {
+      strom?.getTracks().forEach((t) => t.stop()); k?.close();
+      laedt = false; lauf = null;
+      zeigen(); melde(e.name === 'NotAllowedError' ? 'Safari darf das Mikrofon nicht benutzen. Lade die Seite neu und tippe auf Erlauben. Hilft das nicht: iPhone-Einstellungen, Apps, Safari, Mikrofon.' : e.name === 'NotFoundError' ? 'Ich finde kein Mikrofon.' : 'Das Mikrofon geht gerade nicht. Schließe andere Apps mit Ton und versuche es noch einmal.', true);
+    }
+  }
+  async function ende() {
+    const l = lauf;
+    if (!l) return;
+    lauf = null; laedt = true;
+    l.strom.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+    const rate = l.k.sampleRate; l.k.close();
+    $('pegel').firstChild.style.width = 0;
+    zeigen('Ich mache den Klang besser …');
+    await new Promise((r) => setTimeout(r, 40));
+    let text, schlecht = false;
+    try {
+      const roh = new Float32Array(l.zahl); let o = 0;
+      for (const t of l.teile) { roh.set(t, o); o += t.length; }
+      const p = l.zahl < rate ? { gut: false, text: 'Das war zu kurz. Bitte noch einmal.' } : Klang.pruefen(roh, rate);
+      text = p.text; schlecht = !p.gut || !!p.dumpf;
+      if (l.zahl >= rate) {
+        const n = name(satz()), paar = await Promise.all([Klang.wav(Klang.bearbeiten(roh, rate), rate).arrayBuffer(), Klang.wav(roh, rate).arrayBuffer()]);
+        await legen([[n, paar[0]], [n + '_roh', paar[1]]]);
+        da.add(n);
+        await vorladen();
+        navigator.storage?.persist?.();
+      }
+    } catch (e) { text = 'Das Speichern hat nicht geklappt. Ist noch Platz frei? Ein privates Fenster geht nicht.'; schlecht = true; }
+    laedt = false; zeigen(); melde(text, schlecht);
+  }
+
+  // ---- Anhören ----
+  // Safari spielt nur direkt nach dem Tippen ab, darum liegt der Ton schon bereit.
+  let bereit = {};
+  async function vorladen() {
+    const n = name(satz());
+    Object.values(bereit).forEach((u) => URL.revokeObjectURL(u)); bereit = {};
+    if (!da.has(n)) return;
+    for (const x of ['', '_roh']) { const t = await holen(n + x); if (t && n === name(satz())) bereit[x] = URL.createObjectURL(new Blob([t], { type: 'audio/wav' })); }
+  }
+  function stopp() { if (spieler) { spieler.pause(); spieler = null; } }
+  async function spielen(endung) {
+    stopp(); art('playback');
+    const a = spieler = new Audio(bereit[endung]);
+    try { await a.play(); } catch (e) { if (spieler === a) melde('Das Abspielen hat nicht geklappt. Tippe noch einmal.', true); }
+  }
+
+  // ---- Teilen: eine ZIP-Datei mit allen Aufnahmen ----
+  const TAFEL = Uint32Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ (i >>> 1) : i >>> 1; return i; });
+  function zip(dateien) {
+    const teile = [], ende = []; let ort = 0;
+    const j = new Date(), zeit = (j.getHours() << 11) | (j.getMinutes() << 5) | (j.getSeconds() >> 1), tag = ((j.getFullYear() - 1980) << 9) | ((j.getMonth() + 1) << 5) | j.getDate();
+    for (const [n, puffer] of dateien) {
+      const d = new Uint8Array(puffer), t = new TextEncoder().encode(n); let c = -1;
+      for (const b of d) c = TAFEL[(c ^ b) & 255] ^ (c >>> 8);
+      c = ~c >>> 0;
+      const kopf = (zentral) => {
+        const v = new DataView(new ArrayBuffer(zentral ? 46 : 30)); let p = 0; const z = (w, g) => { g === 4 ? v.setUint32(p, w, true) : v.setUint16(p, w, true); p += g; };
+        z(zentral ? 0x02014b50 : 0x04034b50, 4); if (zentral) z(20, 2);
+        z(20, 2); z(0, 2); z(0, 2); z(zeit, 2); z(tag, 2); z(c, 4); z(d.length, 4); z(d.length, 4); z(t.length, 2); z(0, 2);
+        if (zentral) { z(0, 2); z(0, 2); z(0, 2); z(0, 4); z(ort, 4); }
+        return v.buffer;
+      };
+      ende.push(kopf(true), t); teile.push(kopf(false), t, d); ort += 30 + t.length + d.length;
+    }
+    const groesse = ende.reduce((s, x) => s + x.byteLength, 0), v = new DataView(new ArrayBuffer(22));
+    v.setUint32(0, 0x06054b50, true); v.setUint16(8, dateien.length, true); v.setUint16(10, dateien.length, true); v.setUint32(12, groesse, true); v.setUint32(16, ort, true);
+    return new Blob([...teile, ...ende, v.buffer], { type: 'application/zip' });
+  }
+  async function packen(endung) {
+    laedt = true; zeigen('Ich packe alles zusammen …');
+    let fehler = false;
+    try {
+      const alle = [];
+      for (const n of [...da].sort()) { const t = await holen(n + endung); if (t) alle.push([n + '.wav', t]); }
+      datei = new File([zip(alle)], endung ? 'stimmen_aldy_ohne_bearbeitung.zip' : 'stimmen_aldy.zip', { type: 'application/zip' });
+    } catch { fehler = true; }
+    laedt = false; zeigen(); melde(fehler ? 'Das Packen hat nicht geklappt. Versuche es noch einmal.' : 'Fertig gepackt. Tippe auf Jetzt teilen.', fehler);
+  }
+  // Safari öffnet das Teilen nur direkt nach einem Tipp, darum zwei Schritte.
+  $('teilen').onclick = async () => {
+    if (!datei) return packen('');
+    if (navigator.canShare?.({ files: [datei] }) && /iPhone|iPad|Android|Macintosh/.test(navigator.userAgent)) {
+      try { await navigator.share({ files: [datei] }); melde('Geteilt.'); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(datei), download: datei.name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    melde('Gespeichert, zu finden bei den Downloads.');
+  };
+  $('alleroh').onclick = async () => { await packen('_roh'); scrollTo({ top: 0 }); };
+
+  $('knopf').onclick = () => (lauf ? ende() : start());
+  $('hoeren').onclick = () => spielen(''); $('roh').onclick = () => spielen('_roh');
+  $('vor').onclick = () => schritt(1); $('zurueck').onclick = () => schritt(-1);
+  $('rolle').append(new Option('Alle Stimmen', ''), ...Object.entries(NAMEN).map(([k, n]) => new Option(`${n} (${SAETZE.filter((s) => s.rolle === k).length})`, k)));
+  $('rolle').onchange = () => { const a = auswahl(); gehe((a.find((s) => !da.has(name(s))) || a[0]).nr); };
+  addEventListener('visibilitychange', () => { if (document.hidden && lauf) ende(); });
+  (async () => {
+    try { const [n, r] = JSON.parse(localStorage.getItem('studio')); $('rolle').value = r; if (auswahl().includes(SAETZE[n - 1])) nr = n; } catch {}
+    try { const b = await bank; await new Promise((ok) => { const r = b.transaction('ton').objectStore('ton').getAllKeys(); r.onsuccess = () => { r.result.filter((k) => !k.endsWith('_roh')).forEach((k) => da.add(k)); ok(); }; r.onerror = ok; }); } catch {}
+    zeigen(); vorladen();
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) melde('Dieser Browser kann nicht aufnehmen. Öffne die Seite in Safari.', true);
+  })();
+}
+</script>
+</body>
+</html>
