@@ -28,6 +28,7 @@ button{font-weight:700}button:disabled{opacity:.35}
 details{border-top:2px solid var(--g2);padding-top:12px}summary{font-weight:700;min-height:44px;padding:8px 0}
 ol{list-style:none;margin:0;padding:0}li button{width:100%;text-align:left;background:none;border-radius:8px;padding:9px 4px;font-weight:400;display:flex;gap:10px}
 li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
+.filter label{font-size:15px;color:var(--matt)}.filter select{display:block;width:100%;margin-top:4px;color:var(--hell);font-size:17px}
 .klein{font-size:15px;color:var(--matt)}[hidden]{display:none!important}
 </style>
 </head>
@@ -43,15 +44,18 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
   <div id="pegel"><i></i></div>
   <div class="reihe"><button class="schmal" id="zurueck" aria-label="Voriger Satz">‹</button><div style="display:flex;justify-content:center"><button id="knopf">Aufnehmen</button></div><button class="schmal" id="vor" aria-label="Nächster Satz">›</button></div>
   <div class="reihe"><button id="hoeren">Anhören</button><button id="roh">Original</button></div>
+  <div class="reihe filter"><label>Stimme<select id="stimme"><option value="kind">Kind</option><option value="hoeher">Etwas höher</option><option value="normal">Normal</option><option value="tiefer">Etwas tiefer</option><option value="tief">Tief</option></select></label><label>Klang<select id="klang"><option value="klar">Klar</option><option value="film">Film</option></select></label></div>
+  <button id="alle" hidden></button>
   <button class="gold" id="teilen">Fertige Aufnahmen teilen</button>
   <details><summary>Alle Sätze</summary><ol id="liste"></ol></details>
   <details><summary>Tipps und Hilfe</summary>
     <p>Kopfhörer abnehmen, das iPhone selbst nimmt am besten auf. Halte es eine Handbreit vor den Mund und sprich leicht daran vorbei. Am besten klingt ein kleiner Raum mit Bett, Teppich oder Vorhängen.</p>
+    <p>Filter: Mit Stimme wird die Figur jünger oder älter. Film macht die Stimme voller und näher und dämpft den Hall etwas. Original spielt immer die Aufnahme ohne Filter.</p>
     <p>Die Aufnahmen liegen nur in diesem Browser auf diesem Gerät. Teile sie am selben Tag, denn Safari kann sie nach einigen Tagen löschen.</p>
     <button id="alleroh">Aufnahmen ohne Bearbeitung teilen</button>
   </details>
 </main>
-<script src="klang.js"></script>
+<script src="klang.js?2"></script>
 <script src="saetze.js"></script>
 <script>
 {
@@ -80,7 +84,9 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
     $('zahl').textContent = `Satz ${s.nr}, fertig ${a.filter((x) => da.has(name(x))).length} von ${a.length}`;
     $('zurueck').disabled = i <= 0 || !!lauf; $('vor').disabled = i >= a.length - 1 || !!lauf;
     $('hoeren').disabled = $('roh').disabled = !hat || !!lauf || laedt;
-    $('rolle').disabled = !!lauf; $('knopf').disabled = laedt;
+    $('rolle').disabled = $('stimme').disabled = $('klang').disabled = $('alle').disabled = !!lauf || laedt;
+    const weitere = hat ? andere().length : 0;
+    $('alle').hidden = !weitere; $('alle').textContent = `Filter für alle Sätze von ${NAMEN[s.rolle]} nehmen`; $('knopf').disabled = laedt;
     $('knopf').textContent = lauf ? 'Fertig' : hat ? 'Noch mal' : 'Aufnehmen';
     $('knopf').className = lauf ? 'an' : '';
     $('teilen').disabled = $('alleroh').disabled = !da.size || !!lauf || laedt;
@@ -94,7 +100,45 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
     }));
     try { localStorage.setItem('studio', JSON.stringify([nr, $('rolle').value])); } catch {}
   }
-  function gehe(n) { stopp(); nr = n; datei = null; zeigen(); vorladen(); }
+  // ---- Filter: Sie rechnen immer neu vom Original aus, nichts geht verloren ----
+  let wahl = {}; // zuletzt gewählter Filter je Figur
+  try { wahl = JSON.parse(localStorage.getItem('studio_filter')) || {}; } catch {}
+  const filter = () => ({ stimme: $('stimme').value, klang: $('klang').value });
+  const gleich = (a, b) => a.stimme === b.stimme && a.klang === b.klang;
+  const jetzt = new Map(); // welcher Filter auf welcher Aufnahme liegt
+  const NORMAL = { stimme: 'normal', klang: 'klar' }, von = (n) => jetzt.get(n) || NORMAL;
+  const andere = () => SAETZE.filter((s) => s.rolle === satz().rolle && s !== satz() && da.has(name(s)) && !gleich(von(name(s)), filter()));
+  function filterZeigen() {
+    const f = da.has(name(satz())) ? von(name(satz())) : wahl[satz().rolle] || NORMAL;
+    $('stimme').value = f.stimme; $('klang').value = f.klang;
+  }
+  async function umrechnen(n, f) {
+    const [roh, rate] = Klang.lesen(await holen(n + '_roh'));
+    await legen([[n, await Klang.wav(Klang.bearbeiten(roh, rate, f), rate).arrayBuffer()], [n + '_filter', f]]);
+    jetzt.set(n, f);
+  }
+  const wechseln = async () => {
+    const f = filter(), n = name(satz());
+    wahl[satz().rolle] = f;
+    try { localStorage.setItem('studio_filter', JSON.stringify(wahl)); } catch {}
+    if (!da.has(n)) return zeigen('Der Filter kommt nach dem Aufnehmen dazu.');
+    stopp(); datei = null; laedt = true; zeigen('Der Filter wird gerechnet …');
+    await new Promise((r) => setTimeout(r, 40));
+    let ok = true;
+    try { await umrechnen(n, f); await vorladen(); } catch { ok = false; }
+    laedt = false; filterZeigen(); zeigen();
+    melde(ok ? 'Fertig. Tippe auf Anhören.' : 'Der Filter hat nicht geklappt. Versuche es noch einmal.', !ok);
+  };
+  $('stimme').onchange = $('klang').onchange = wechseln;
+  $('alle').onclick = async () => {
+    const f = filter(), a = andere();
+    stopp(); datei = null; laedt = true;
+    let ok = true, i = 0;
+    try { for (const s of a) { zeigen(`Satz ${++i} von ${a.length} …`); await new Promise((r) => setTimeout(r, 20)); await umrechnen(name(s), f); } } catch { ok = false; }
+    laedt = false; zeigen(); melde(ok ? 'Alle Sätze haben jetzt diesen Filter.' : 'Das hat nicht bei allen geklappt. Versuche es noch einmal.', !ok);
+  };
+
+  function gehe(n) { stopp(); nr = n; datei = null; filterZeigen(); zeigen(); vorladen(); }
   const schritt = (d) => { const a = auswahl(), z = a[a.indexOf(satz()) + d]; if (z) gehe(z.nr); };
 
   // ---- Aufnehmen ----
@@ -147,9 +191,9 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
       const p = l.zahl < rate ? { gut: false, text: 'Das war zu kurz. Bitte noch einmal.' } : Klang.pruefen(roh, rate);
       text = p.text; schlecht = !p.gut || !!p.dumpf;
       if (l.zahl >= rate) {
-        const n = name(satz()), paar = await Promise.all([Klang.wav(Klang.bearbeiten(roh, rate), rate).arrayBuffer(), Klang.wav(roh, rate).arrayBuffer()]);
-        await legen([[n, paar[0]], [n + '_roh', paar[1]]]);
-        da.add(n);
+        const n = name(satz()), f = filter(), paar = await Promise.all([Klang.wav(Klang.bearbeiten(roh, rate, f), rate).arrayBuffer(), Klang.wav(roh, rate).arrayBuffer()]);
+        await legen([[n, paar[0]], [n + '_roh', paar[1]], [n + '_filter', f]]);
+        da.add(n); jetzt.set(n, f);
         await vorladen();
         navigator.storage?.persist?.();
       }
@@ -225,8 +269,10 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
   addEventListener('visibilitychange', () => { if (document.hidden && lauf) ende(); });
   (async () => {
     try { const [n, r] = JSON.parse(localStorage.getItem('studio')); $('rolle').value = r; if (auswahl().includes(SAETZE[n - 1])) nr = n; } catch {}
-    try { const b = await bank; await new Promise((ok) => { const r = b.transaction('ton').objectStore('ton').getAllKeys(); r.onsuccess = () => { r.result.filter((k) => !k.endsWith('_roh')).forEach((k) => da.add(k)); ok(); }; r.onerror = ok; }); } catch {}
-    zeigen(); vorladen();
+    try { const b = await bank; await new Promise((ok) => { const r = b.transaction('ton').objectStore('ton').getAllKeys(); r.onsuccess = () => { r.result.filter((k) => /^\d\d_[a-z]+$/.test(k)).forEach((k) => da.add(k)); ok(); }; r.onerror = ok; });
+      for (const n of da) { const f = await holen(n + '_filter'); if (f) jetzt.set(n, f); }
+    } catch {}
+    filterZeigen(); zeigen(); vorladen();
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) melde('Dieser Browser kann nicht aufnehmen. Öffne die Seite in Safari.', true);
   })();
 }
