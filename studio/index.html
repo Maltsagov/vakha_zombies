@@ -9,19 +9,22 @@
 :root{color-scheme:dark;--g:#12382b;--g2:#1c4d3c;--hell:#fff6df;--matt:#b9d0bf;--rot:#e8503a;--gold:#ffc94d}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--g);color:var(--hell);font:17px/1.45 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
-main{min-height:100dvh;max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+main{min-height:100dvh;max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
 button,select{font:inherit;color:inherit;border:0;border-radius:14px;background:var(--g2);min-height:48px;padding:10px 16px;touch-action:manipulation}
 button{font-weight:700}button:disabled{opacity:.35}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .reihe{display:flex;gap:10px;align-items:center}.reihe>*{flex:1}
 .reihe .schmal{flex:0 0 56px;padding:0;font-size:24px}
+#szene{display:block;width:calc(100% + 36px);margin:0 -18px;aspect-ratio:16/9;object-fit:cover;background:var(--g2)}
+@media(min-width:640px){#szene{width:100%;margin:0;border-radius:14px}}
+@media(max-height:560px){#szene{max-height:55vh;object-fit:contain}}
 #zahl{text-align:center;color:var(--matt)}
 #lage{color:var(--matt);margin:0;font-size:16px}#lage b{color:var(--hell)}
-#satz{font-size:clamp(25px,7vw,36px);line-height:1.22;font-weight:800;margin:0;text-wrap:balance}
+#satz{font-size:clamp(22px,6vw,34px);line-height:1.22;font-weight:800;margin:0;text-wrap:balance}
 #wer{margin:0;font-size:18px}#wer b{color:var(--gold)}
-#mitte{flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px}
-#meldung{min-height:3em;margin:0;text-align:center}#meldung.schlecht{color:#ffb39f}
-#knopf{align-self:center;flex:none;width:124px;height:124px;border-radius:50%;background:var(--rot);border:7px solid var(--hell);padding:0;font-size:17px;color:#fff}
+#mitte{flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px}
+#meldung{min-height:2.9em;font-size:16px;margin:0;text-align:center}#meldung.schlecht{color:#ffb39f}
+#knopf{align-self:center;flex:none;width:104px;height:104px;border-radius:50%;background:var(--rot);border:6px solid var(--hell);padding:0;font-size:15px;color:#fff}
 #knopf.an{background:#fff;color:#a42a18;border-color:var(--rot)}
 #pegel{height:10px;border-radius:5px;background:var(--g2);overflow:hidden}#pegel i{display:block;height:100%;width:0;background:#7fd08a}
 .gold{background:var(--gold);color:#2b2208}
@@ -35,8 +38,8 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
 <body>
 <main>
   <div class="reihe"><select id="rolle" aria-label="Welche Stimme"></select><div id="zahl"></div></div>
+  <video id="szene" muted loop playsinline autoplay disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
   <div id="mitte">
-    <p id="lage"></p>
     <p id="wer"></p>
     <p id="satz"></p>
   </div>
@@ -44,6 +47,7 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
   <div id="pegel"><i></i></div>
   <div class="reihe"><button class="schmal" id="zurueck" aria-label="Voriger Satz">‹</button><div style="display:flex;justify-content:center"><button id="knopf">Aufnehmen</button></div><button class="schmal" id="vor" aria-label="Nächster Satz">›</button></div>
   <div class="reihe"><button id="hoeren">Anhören</button><button id="roh">Original</button></div>
+  <p id="lage"></p>
   <div class="reihe filter"><label>Stimme<select id="stimme"><option value="kind">Kind</option><option value="hoeher">Etwas höher</option><option value="normal">Normal</option><option value="tiefer">Etwas tiefer</option><option value="tief">Tief</option></select></label><label>Klang<select id="klang"><option value="klar">Klar</option><option value="film">Film</option></select></label></div>
   <button id="alle" hidden></button>
   <button class="gold" id="teilen">Fertige Aufnahmen teilen</button>
@@ -138,14 +142,27 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
     laedt = false; zeigen(); melde(ok ? 'Alle Sätze haben jetzt diesen Filter.' : 'Das hat nicht bei allen geklappt. Versuche es noch einmal.', !ok);
   };
 
-  function gehe(n) { stopp(); nr = n; datei = null; filterZeigen(); zeigen(); vorladen(); }
+  // ---- Die Szene aus dem Spiel: ein kurzer stummer Film. Beim Aufnehmen und Anhören fängt sie von vorn an. ----
+  const film = $('szene'), adresse = (s, art) => `szenen/${String(s.nr).padStart(2, '0')}.${art}`;
+  film.muted = true;
+  const abspielen = () => { film.play().catch(() => {}); }; // Im Stromsparmodus läuft sie erst nach einem Tipp
+  const vonVorn = () => { try { film.currentTime = 0; } catch {} abspielen(); };
+  function szene() {
+    const s = satz();
+    if (film.dataset.nr === String(s.nr)) return;
+    film.dataset.nr = s.nr; film.poster = adresse(s, 'jpg'); film.src = adresse(s, 'mp4');
+    abspielen();
+  }
+  film.onclick = abspielen;
+
+  function gehe(n) { stopp(); nr = n; datei = null; filterZeigen(); zeigen(); szene(); vorladen(); }
   const schritt = (d) => { const a = auswahl(), z = a[a.indexOf(satz()) + d]; if (z) gehe(z.nr); };
 
   // ---- Aufnehmen ----
   const art = (t) => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
   async function start() {
     if (laedt) return;
-    laedt = true; stopp(); datei = null; zeigen('Kurz still sein …');
+    laedt = true; stopp(); datei = null; abspielen(); zeigen('Kurz still sein …');
     let strom, k;
     try {
       art('play-and-record');
@@ -164,7 +181,7 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
         l.h = Math.max(h, (l.h || 0) * 0.94);
         $('pegel').firstChild.style.width = Math.min(100, Math.max(0, 100 + 2 * 20 * Math.log10(l.h + 1e-6))) + '%';
         $('pegel').firstChild.style.background = l.h > 0.97 ? '#ff6a52' : '#7fd08a';
-        if (!l.bereit && l.zahl > k.sampleRate * 0.6) { l.bereit = true; melde('Jetzt sprechen! Danach auf Fertig tippen.'); }
+        if (!l.bereit && l.zahl > k.sampleRate * 0.6) { l.bereit = true; vonVorn(); melde('Jetzt sprechen! Danach auf Fertig tippen.'); }
         if (l.zahl > k.sampleRate * 25) ende();
       };
       strom.getTracks()[0].onended = () => { if (lauf === l) ende(); };
@@ -212,7 +229,7 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
   }
   function stopp() { if (spieler) { spieler.pause(); spieler = null; } }
   async function spielen(endung) {
-    stopp(); art('playback');
+    stopp(); art('playback'); vonVorn();
     const a = spieler = new Audio(bereit[endung]);
     try { await a.play(); } catch (e) { if (spieler === a) melde('Das Abspielen hat nicht geklappt. Tippe noch einmal.', true); }
   }
@@ -266,13 +283,13 @@ li span:first-child{flex:0 0 26px;color:#7fd08a;font-weight:800}
   $('vor').onclick = () => schritt(1); $('zurueck').onclick = () => schritt(-1);
   $('rolle').append(new Option('Alle Stimmen', ''), ...Object.entries(NAMEN).map(([k, n]) => new Option(`${n} (${SAETZE.filter((s) => s.rolle === k).length})`, k)));
   $('rolle').onchange = () => { const a = auswahl(); gehe((a.find((s) => !da.has(name(s))) || a[0]).nr); };
-  addEventListener('visibilitychange', () => { if (document.hidden && lauf) ende(); });
+  addEventListener('visibilitychange', () => { if (document.hidden && lauf) ende(); if (!document.hidden) abspielen(); });
   (async () => {
     try { const [n, r] = JSON.parse(localStorage.getItem('studio')); $('rolle').value = r; if (auswahl().includes(SAETZE[n - 1])) nr = n; } catch {}
     try { const b = await bank; await new Promise((ok) => { const r = b.transaction('ton').objectStore('ton').getAllKeys(); r.onsuccess = () => { r.result.filter((k) => /^\d\d_[a-z]+$/.test(k)).forEach((k) => da.add(k)); ok(); }; r.onerror = ok; });
       for (const n of da) { const f = await holen(n + '_filter'); if (f) jetzt.set(n, f); }
     } catch {}
-    filterZeigen(); zeigen(); vorladen();
+    filterZeigen(); zeigen(); szene(); vorladen();
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) melde('Dieser Browser kann nicht aufnehmen. Öffne die Seite in Safari.', true);
   })();
 }
